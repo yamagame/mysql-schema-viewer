@@ -97,3 +97,20 @@ it('MySQL 5.7 と 8.0 の表記の違いは差分にしない', () => {
   expect(v57.warnings).toEqual([]);
   expect(diffSchemas(v57, v80)).toEqual([]);
 });
+
+describe('export', () => {
+  const input = {
+    title: 't', tables: before.tables, relations: relations(before, true),
+    comment: (_t: string, _c: string, o?: string) => o,
+  };
+  it('HTMLとConfluence wikiに出力できる', async () => {
+    const { toHtml, toWiki } = await import('../src/lib/export');
+    const html = toHtml(input);
+    expect(html).toContain('<!DOCTYPE html>');
+    expect(html).toContain('ログインID');
+    const wiki = toWiki(input);
+    expect(wiki).toContain('h2. users');
+    expect(wiki).toContain('||名前||型||NULL||デフォルト||その他||コメント||');
+    expect(wiki).toContain('ログインID');
+  });
+});

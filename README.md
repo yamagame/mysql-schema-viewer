@@ -25,6 +25,11 @@ npm run build && npm start   # http://127.0.0.1:8787
 - DDL: `mysqldump --no-data DB名 > schema.sql` の出力、または CREATE TABLE 文
 - DB接続: ローカルのAPIサーバーが `SHOW CREATE TABLE` で取得 (認証情報は保存しません)
 
+## エクスポート
+
+ヘッダーのボタンから、表示中のスキーマ (編集したコメント、推測リレーションの表示設定を反映) を
+単一ファイルの静的HTML、またはConfluenceウィキマークアップ (`.confluence.txt`、Bob Swift系ツールで取り込み可能な `h1.` / `||見出し||` 形式) としてダウンロードできます。
+
 ## コメントの編集
 
 テーブル詳細のコメント横の「編集」から、テーブル・カラムのコメントを編集できます。

@@ -67,6 +67,26 @@ URLに `?table=テーブル名` を付けると、そのテーブルのページ
 
 ビューア本体は `npm run build:viewer` で `public/viewer/` に生成されます (`npm run dev` / `npm run build` が自動で行います)。
 
+### CLIで生成する
+
+画面を開かずに、DDLから同じZIPを生成できます。
+ビルド済みのビューアーを同梱するため、初回とビューアーのソースを更新した後は、先に `npm run build:viewer` を実行してください
+(`npm run dev` の起動中は自動で更新されるので不要です)。
+
+```sh
+npm run export -- sample/before.sql -o site.zip
+mysqldump --no-data DB名 | npm run export -- - --title DB名   # 標準入力から読み込む
+```
+
+| オプション | 内容 |
+| --- | --- |
+| `-o`, `--output` | 出力するZIP (既定: `<タイトル>.zip`) |
+| `--title` | ページのタイトル (既定: 入力ファイル名。標準入力の場合は `schema`) |
+| `--table` | 最初に表示するテーブル |
+| `--comments` | コメントを差し替えるCSV ([フォーマット](#commentscsv-のフォーマット)) |
+
+画面で編集してSQLiteに保存したコメントは反映しません。反映する場合は `--comments` で指定してください。
+
 ### comments.csv のフォーマット
 
 `data/comments.csv.gz` は、次の形式のCSVを gzip したものです。

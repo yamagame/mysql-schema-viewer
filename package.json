@@ -8,6 +8,7 @@
     "dev": "concurrently -k -n api,web,viewer \"tsx watch server/index.ts\" \"vite\" \"vite build -c vite.viewer.config.ts --watch\"",
     "build": "tsc --noEmit && npm run build:viewer && vite build",
     "build:viewer": "vite build -c vite.viewer.config.ts",
+    "export": "tsx cli/export.ts",
     "start": "tsx server/index.ts",
     "test": "vitest run"
   },

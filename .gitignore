@@ -30,3 +30,9 @@ Thumbs.db
 # temporary
 tmp/
 .cache/
+
+# local comment store
+data/
+
+# built static viewer (bundled into exported ZIP)
+public/viewer/

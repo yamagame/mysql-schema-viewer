@@ -1,9 +1,14 @@
 import type { Relation, Table } from '../lib/types';
+import { EditableComment } from './EditableComment';
 
-export function TableDetail({ table, relations, onSelect }: {
+export function TableDetail({ table, relations, onSelect, comment, onComment }: {
   table: Table;
   relations: Relation[];
   onSelect: (name: string) => void;
+  /** ローカルに保存した上書きコメントを優先して返す */
+  comment: (table: string, column: string, original?: string) => string | undefined;
+  /** 指定しないとコメントは読み取り専用 */
+  onComment?: (table: string, column: string, comment: string) => Promise<void>;
 }) {
   const related = relations.filter((r) => r.table === table.name || r.refTable === table.name);
   const link = (name: string) => <button className="link" onClick={() => onSelect(name)}>{name}</button>;
@@ -11,7 +16,15 @@ export function TableDetail({ table, relations, onSelect }: {
     <div className="detail">
       <h2>{table.name}</h2>
       <p className="muted">
-        {[table.comment, table.engine, table.charset, table.collation].filter(Boolean).join(' / ')}
+        {[table.engine, table.charset, table.collation].filter(Boolean).join(' / ')}
+      </p>
+      <p>
+        コメント:{' '}
+        <EditableComment
+          value={comment(table.name, '', table.comment)}
+          original={table.comment}
+          onSave={onComment && ((v) => onComment(table.name, '', v))}
+        />
       </p>
 
       <h3>カラム</h3>
@@ -28,7 +41,13 @@ export function TableDetail({ table, relations, onSelect }: {
                 {[c.autoIncrement && 'AUTO_INCREMENT', c.onUpdate && `ON UPDATE ${c.onUpdate}`, c.generated && `AS (${c.generated})`, c.collation]
                   .filter(Boolean).join(' ')}
               </td>
-              <td>{c.comment}</td>
+              <td>
+                <EditableComment
+                  value={comment(table.name, c.name, c.comment)}
+                  original={c.comment}
+                  onSave={onComment && ((v) => onComment(table.name, c.name, v))}
+                />
+              </td>
             </tr>
           ))}
         </tbody>

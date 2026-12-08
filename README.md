@@ -25,6 +25,29 @@ npm run build && npm start   # http://127.0.0.1:8787
 - DDL: `mysqldump --no-data DB名 > schema.sql` の出力、または CREATE TABLE 文
 - DB接続: ローカルのAPIサーバーが `SHOW CREATE TABLE` で取得 (認証情報は保存しません)
 
+## エクスポート (静的サイト)
+
+ヘッダーの「静的サイトをZIPでダウンロード」で、表示中のスキーマ (編集したコメントを反映) を GitHub Pages / GitLab Pages に置ける静的ファイル一式のZIPとして保存できます。
+
+```
+index.html            エントリ
+viewer.js / .css      ビューア本体 (アプリと同じ画面・ER図。差分比較とコメント編集を除く)
+data/schema.json.gz   スキーマ (gzip したJSON)
+data/comments.csv.gz  編集したコメント (gzip したCSV: table,column,comment)
+.nojekyll
+```
+
+展開してそのまま公開してください。ビューアーは読み込み時にデータを取得して画面を組み立てるため、
+`file://` では開けません。ローカルで確認するなら展開先で `npx serve` などを使います。
+ビューア本体は `npm run build:viewer` で `public/viewer/` に生成されます (`npm run dev` / `npm run build` が自動で行います)。
+
+## コメントの編集
+
+テーブル詳細のコメント横の「編集」から、テーブル・カラムのコメントを編集できます。
+編集内容は接続先のDBには反映せず、ローカルの SQLite (`data/comments.db`、`COMMENTS_DB` で変更可) にだけ保存され、
+同じスキーマ (ファイル名または `DB名 @ ホスト:ポート`) を開いたときに元のコメントより優先して表示されます。
+空にして保存すると元のコメントに戻ります。Node.js 22.5 以上が必要です (組み込みの `node:sqlite` を使用)。
+
 APIは `127.0.0.1` でのみ待ち受けます。認証はないため、外部に公開しないでください。
 ビュー、トリガー、プロシージャは解析対象外です。
 

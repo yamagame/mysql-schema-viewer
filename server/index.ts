@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import mysql from 'mysql2/promise';
+import { openCommentStore } from './comments';
 
 const app = new Hono();
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
@@ -45,6 +46,21 @@ app.post('/api/schema', async (c) => {
   } finally {
     await conn?.end().catch(() => {});
   }
+});
+
+// 編集したコメントはローカルのSQLiteにだけ保存する (接続先のMySQLには反映しない)
+const comments = openCommentStore();
+
+app.get('/api/comments', (c) => c.json(comments.list(c.req.query('source') ?? '')));
+
+app.put('/api/comments', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  if (!b || typeof b.source !== 'string' || typeof b.table !== 'string' || !b.table
+    || typeof b.comment !== 'string' || (b.column != null && typeof b.column !== 'string')) {
+    return c.json({ error: 'invalid request' }, 400);
+  }
+  comments.set(b.source, b.table, b.column ?? '', b.comment.trim());
+  return c.json({ ok: true });
 });
 
 app.use('/*', serveStatic({ root: './dist' }));

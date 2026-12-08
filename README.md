@@ -39,6 +39,9 @@ data/comments.csv.gz  編集したコメント (gzip したCSV: table,column,com
 
 展開してそのまま公開してください。ビューアーは読み込み時にデータを取得して画面を組み立てるため、
 `file://` では開けません。ローカルで確認するなら展開先で `npx serve` などを使います。
+URLに `?table=テーブル名` を付けると、そのテーブルのページを開きます (例: `index.html?table=users`)。
+テーブルを選択するとURLも切り替わります。アプリ本体ではスキーマを読み込んだ後に反映されます。
+
 ビューア本体は `npm run build:viewer` で `public/viewer/` に生成されます (`npm run dev` / `npm run build` が自動で行います)。
 
 ## コメントの編集

@@ -1,3 +1,4 @@
+import { linkify } from '../src/lib/linkify';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { diffSchemas } from '../src/lib/diff';
@@ -150,5 +151,14 @@ describe('エクスポートパッケージ', () => {
     expect(schema.tables).toHaveLength(6);
     const csv = parseCsv(await inflate(files.get('data/comments.csv.gz')!, 'gzip'));
     expect(csv).toEqual([['table', 'column', 'comment'], ['users', 'email', 'メール, "引用"\n改行'], ['users', '', 'ユーザー(編集)']]);
+  });
+});
+
+describe('linkify', () => {
+  it('http(s)のURLだけをリンクにし、句読点や後続の日本語は含めない', () => {
+    const urls = (text: string) => linkify(text).filter((s) => s.url).map((s) => s.text);
+    const text = '仕様はhttps://example.com/a?b=1&c=2#dを参照。\n(http://example.com/Foo_(bar)). javascript:alert(1)';
+    expect(urls(text)).toEqual(['https://example.com/a?b=1&c=2#d', 'http://example.com/Foo_(bar)']);
+    expect(linkify(text).map((s) => s.text).join('')).toBe(text);
   });
 });

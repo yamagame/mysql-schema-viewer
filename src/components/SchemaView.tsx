@@ -33,9 +33,11 @@ export function SchemaView({ source, comment, onComment, headerActions, diff = f
   const sorted = useMemo(() => [...source.schema.tables].sort((a, b) => a.name.localeCompare(b.name)), [source]);
   const [other, setOther] = useState<Source | null>(null);
   const [view, setView] = useState<keyof typeof VIEWS>('tables');
-  const [selected, setSelected] = useState(
-    sorted.some((t) => t.name === initialSelected) ? initialSelected! : sorted[0]?.name ?? '',
-  );
+  // URLの ?table= で指定されたテーブルを優先して開く
+  const [selected, setSelected] = useState(() => {
+    const names = [new URLSearchParams(location.search).get('table'), initialSelected];
+    return names.find((n) => sorted.some((t) => t.name === n)) ?? sorted[0]?.name ?? '';
+  });
   const [query, setQuery] = useState('');
   const [inferred, setInferred] = useState(true);
 
@@ -49,9 +51,16 @@ export function SchemaView({ source, comment, onComment, headerActions, diff = f
   const matched = tables.filter(
     (t) => t.name.toLowerCase().includes(q) || t.columns.some((c) => c.name.toLowerCase().includes(q)),
   );
+  // 選択したテーブルをURLに反映し、そのまま共有できるようにする
+  const select = (name: string) => {
+    setSelected(name);
+    const url = new URL(location.href);
+    url.searchParams.set('table', name);
+    history.replaceState(history.state, '', url);
+  };
   const open = (name: string) => {
     if (!tables.some((t) => t.name === name)) return;
-    setSelected(name);
+    select(name);
     setView('tables');
   };
 
@@ -78,7 +87,7 @@ export function SchemaView({ source, comment, onComment, headerActions, diff = f
               <button
                 className={t.name === selected ? 'active' : ''}
                 title={comment(t.name, '', t.comment)}
-                onClick={() => (view === 'er' ? setSelected(t.name) : open(t.name))}
+                onClick={() => (view === 'er' ? select(t.name) : open(t.name))}
               >
                 {t.name}
               </button>
@@ -94,7 +103,7 @@ export function SchemaView({ source, comment, onComment, headerActions, diff = f
           </details>
         )}
         {view === 'tables' && table && <TableDetail table={table} relations={rels} onSelect={open} comment={comment} onComment={onComment} />}
-        {view === 'er' && <ErDiagram tables={tables} relations={rels} selected={selected} onSelect={setSelected} />}
+        {view === 'er' && <ErDiagram tables={tables} relations={rels} selected={selected} onSelect={select} />}
         {view === 'lint' && (
           <div className="detail">
             <h2>設計チェック</h2>

@@ -55,8 +55,12 @@ ER図では破線で表示し、「推測リレーションを表示」のチェ
 ```
 index.html            エントリ
 viewer.js / .css      ビューア本体 (アプリと同じ画面・ER図。差分比較とコメント編集を除く)
-data/schema.json.gz   スキーマ (gzip したJSON)
-data/comments.csv.gz  編集したコメント (gzip したCSV: table,column,comment)
+data/meta.csv         タイトル・最初に表示するテーブル・解析時の警告
+data/tables.csv       テーブル
+data/columns.csv      カラム
+data/indexes.csv      インデックス (1カラム1行)
+data/foreign_keys.csv 外部キー (1カラム1行)
+data/comments.csv     編集したコメント (table,column,comment)
 .nojekyll
 ```
 
@@ -89,7 +93,7 @@ mysqldump --no-data DB名 | npm run export -- - --title DB名   # 標準入力�
 
 ### comments.csv のフォーマット
 
-`data/comments.csv.gz` は、次の形式のCSVを gzip したものです。
+`data/comments.csv` は、次の形式のプレーンテキストのCSVです。
 
 ```csv
 table,column,comment
@@ -110,16 +114,19 @@ users,name,"表示名, ""ニックネーム"" も可"
 - カンマ・ダブルクォート・改行を含む値はダブルクォートで囲み、値の中の `"` は `""` と書きます (RFC 4180)。
 - 出力されるのは編集したコメントだけです。
 
-公開するコメントを差し替える場合は、ZIPを展開したフォルダで次のように操作します (macOS)。
+公開するコメントを差し替える場合は、ZIPを展開したフォルダの `data/comments.csv` を直接編集してください。
 
-```sh
-gzip -dc data/comments.csv.gz > comments.csv   # 展開して取り出す
-# comments.csv を編集する
-gzip -c comments.csv > data/comments.csv.gz    # 圧縮して置き換える
-```
+### スキーマ定義のCSV
 
-`-c` を付けると、元のファイルを残したまま圧縮・展開できます。
-作業用の `comments.csv` はビューアーでは使わないため、公開前に削除してかまいません。
+`data/` 以下のスキーマ定義も、すべて UTF-8 のプレーンテキストのCSV (1行目がヘッダー) で、書き出し・読み込みの規則は `comments.csv` と同じです。
+
+| ファイル | 列 |
+| --- | --- |
+| `meta.csv` | `key,value`。`title` / `selected` (最初に表示するテーブル) / `warning` (解析できなかった箇所。複数行可) |
+| `tables.csv` | `table,engine,charset,collation,comment` |
+| `columns.csv` | `table,name,type,nullable,default,autoIncrement,generated,onUpdate,charset,collation,comment` (テーブルごとに定義順。`nullable` / `autoIncrement` は `true` / `false`) |
+| `indexes.csv` | `table,no,name,kind,column` (`no` はテーブル内の通し番号。複数カラムのインデックスは同じ `no` で複数行) |
+| `foreign_keys.csv` | `table,no,name,column,refTable,refColumn,onDelete,onUpdate` (複数カラムの外部キーは同じ `no` で複数行) |
 
 ## コメントの編集
 

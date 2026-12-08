@@ -7,6 +7,7 @@ import { parseSchema } from '../src/lib/parse';
 import { relations } from '../src/lib/relations';
 import { parseCsv, toCsv } from '../src/lib/csv';
 import { buildPackage } from '../src/lib/package';
+import { schemaFromCsv, schemaToCsv, SCHEMA_FILES } from '../src/lib/schema-csv';
 import { crc32 } from '../src/lib/zip';
 
 const load = (name: string) => parseSchema(readFileSync(`sample/${name}.sql`, 'utf8'));
@@ -103,8 +104,7 @@ it('MySQL 5.7 と 8.0 の表記の違いは差分にしない', () => {
 });
 
 describe('エクスポートパッケージ', () => {
-  const inflate = (data: Uint8Array, format: 'gzip' | 'deflate-raw') =>
-    new Response(new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream(format))).text();
+  const decode = (data: Uint8Array | undefined) => new TextDecoder().decode(data);
 
   /** ZIPのセントラルディレクトリを読んで全ファイルを取り出す */
   async function unzip(blob: Blob) {
@@ -136,21 +136,42 @@ describe('エクスポートパッケージ', () => {
     expect(parseCsv(toCsv(rows))).toEqual(rows);
   });
 
-  it('スキーマとコメントを圧縮したデータ付きのZIPを作る', async () => {
+  it('スキーマ定義をCSVに書き出して同じ内容に戻せる', () => {
+    for (const name of ['before', 'after']) {
+      const schema = load(name);
+      const csv = schemaToCsv(schema, { title: 'タイトル, "引用"', selected: 'orders' });
+      expect(Object.keys(csv)).toEqual([...SCHEMA_FILES]);
+      const back = schemaFromCsv(csv);
+      expect(back.meta).toEqual({ title: 'タイトル, "引用"', selected: 'orders' });
+      expect(back.schema).toEqual(schema);
+    }
+    const tricky = parseSchema(
+      "CREATE TABLE a (id int, x int, y int, `e` int AS (id + x) STORED, PRIMARY KEY (id), KEY k1 (x, (id + 1)), KEY (y), FOREIGN KEY (x, y) REFERENCES b (p, q) ON DELETE CASCADE, FOREIGN KEY (id) REFERENCES b (p)) COMMENT='改行\nあり, \"引用\"';" +
+      'CREATE TABLE b (p int, q int, PRIMARY KEY (p, q));',
+    );
+    expect(schemaFromCsv(schemaToCsv(tricky, { title: '', selected: '' })).schema).toEqual(tricky);
+  });
+
+  it('スキーマ定義とコメントをプレーンテキストのCSVで持つZIPを作る', async () => {
     const viewerJs = new TextEncoder().encode('console.log("viewer");'.repeat(50));
     const blob = await buildPackage({
       title: 'サンプル <db>', schema: before, selected: 'orders', viewerJs, viewerCss: new TextEncoder().encode('body{}'),
       overrides: { 'users\0email': 'メール, "引用"\n改行', 'users\0': 'ユーザー(編集)' },
     });
     const files = await unzip(blob);
-    expect([...files.keys()]).toEqual(['index.html', 'viewer.js', 'viewer.css', 'data/schema.json.gz', 'data/comments.csv.gz', '.nojekyll']);
-    expect(new TextDecoder().decode(files.get('index.html'))).toContain('<title>サンプル &lt;db&gt;</title>');
-    expect(await inflate(files.get('viewer.js')!, 'deflate-raw').catch(() => new TextDecoder().decode(files.get('viewer.js')))).toBe('console.log("viewer");'.repeat(50));
-    const schema = JSON.parse(await inflate(files.get('data/schema.json.gz')!, 'gzip'));
-    expect(schema).toMatchObject({ title: 'サンプル <db>', selected: 'orders' });
-    expect(schema.tables).toHaveLength(6);
-    const csv = parseCsv(await inflate(files.get('data/comments.csv.gz')!, 'gzip'));
-    expect(csv).toEqual([['table', 'column', 'comment'], ['users', 'email', 'メール, "引用"\n改行'], ['users', '', 'ユーザー(編集)']]);
+    expect([...files.keys()]).toEqual([
+      'index.html', 'viewer.js', 'viewer.css', ...SCHEMA_FILES.map((f) => `data/${f}`), 'data/comments.csv', '.nojekyll',
+    ]);
+    expect(decode(files.get('index.html'))).toContain('<title>サンプル &lt;db&gt;</title>');
+    expect(decode(files.get('viewer.js'))).toBe('console.log("viewer");'.repeat(50));
+    // gzip ではなく、そのまま読めるテキストであること
+    expect(decode(files.get('data/tables.csv'))).toContain('users,InnoDB');
+    const back = schemaFromCsv(Object.fromEntries(SCHEMA_FILES.map((f) => [f, decode(files.get(`data/${f}`))])) as never);
+    expect(back.meta).toEqual({ title: 'サンプル <db>', selected: 'orders' });
+    expect(back.schema).toEqual(before);
+    expect(parseCsv(decode(files.get('data/comments.csv')))).toEqual([
+      ['table', 'column', 'comment'], ['users', 'email', 'メール, "引用"\n改行'], ['users', '', 'ユーザー(編集)'],
+    ]);
   });
 });
 

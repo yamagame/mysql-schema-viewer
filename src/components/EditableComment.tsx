@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { linkify } from '../lib/linkify';
 
 /** クリックで編集できるコメント。空にして保存すると上書きを削除して元のコメントに戻る */
 export function EditableComment({ value, original, onSave }: {
@@ -24,7 +25,11 @@ export function EditableComment({ value, original, onSave }: {
   if (draft === null) {
     return (
       <span className="comment-view">
-        {value}
+        <span className="comment-text">
+          {linkify(value ?? '').map((s, i) => s.url
+            ? <a key={i} href={s.text} target="_blank" rel="noopener noreferrer">{s.text}</a>
+            : s.text)}
+        </span>
         {value !== original && <span className="muted" title={`元のコメント: ${original ?? ''}`}> (編集済)</span>}{' '}
         {onSave && <button className="link" onClick={() => setDraft(value ?? '')}>編集</button>}
       </span>
@@ -32,14 +37,16 @@ export function EditableComment({ value, original, onSave }: {
   }
   return (
     <span className="comment-edit">
-      <input
+      <textarea
         autoFocus
+        rows={Math.max(3, draft.split('\n').length)}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
           // IME変換中のEnter/Escは変換操作なので無視する
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-          if (e.key === 'Enter') save();
+          // Enterは改行。保存はCtrl+Enter (macOSはCmd+Enter)
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save();
           if (e.key === 'Escape') setDraft(null);
         }}
       />

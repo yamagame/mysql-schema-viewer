@@ -53,5 +53,7 @@ th { background: var(--panel); white-space: nowrap; }
 .er-key { width: 18px; color: var(--accent); font-weight: 700; }
 .er-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 
-.comment-edit { display: inline-flex; gap: 4px; align-items: center; }
-.comment-edit input { min-width: 14em; }
+.comment-text, td code { white-space: pre-wrap; }
+.comment-text a { color: var(--accent); overflow-wrap: anywhere; }
+.comment-edit { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: flex-end; }
+.comment-edit textarea { min-width: 20em; font: inherit; resize: both; }

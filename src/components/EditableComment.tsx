@@ -36,6 +36,8 @@ export function EditableComment({ value, original, onSave }: {
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
+          // IME変換中のEnter/Escは変換操作なので無視する
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
           if (e.key === 'Enter') save();
           if (e.key === 'Escape') setDraft(null);
         }}

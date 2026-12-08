@@ -1,4 +1,5 @@
 import { toCsv } from './csv';
+import { schemaToCsv } from './schema-csv';
 import type { Schema } from './types';
 import { createZip, type ZipEntry } from './zip';
 
@@ -14,25 +15,15 @@ export interface PackageInput {
   viewerCss: Uint8Array;
 }
 
-async function gzip(text: string): Promise<Uint8Array> {
-  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 /**
  * GitHub / GitLab Pages に置ける静的ファイル一式をZIPにする。
- * スキーマは gzip したJSON、編集したコメントは gzip したCSVで持ち、ブラウザ側でビューアーが読み込んで描画する。
+ * スキーマ定義と編集したコメントはプレーンテキストのCSVで持ち、ブラウザ側でビューアーが読み込んで描画する。
  */
 export async function buildPackage(input: PackageInput): Promise<Blob> {
   const text = (s: string) => new TextEncoder().encode(s);
-  const schemaJson = JSON.stringify({
-    title: input.title,
-    selected: input.selected,
-    tables: input.schema.tables,
-    warnings: input.schema.warnings,
-  });
+  const schemaCsv = schemaToCsv(input.schema, { title: input.title, selected: input.selected });
   const comments = toCsv([
     ['table', 'column', 'comment'],
     ...Object.entries(input.overrides).map(([key, comment]) => [...key.split('\0'), comment]),
@@ -55,8 +46,8 @@ export async function buildPackage(input: PackageInput): Promise<Blob> {
     { name: 'index.html', data: text(index) },
     { name: 'viewer.js', data: input.viewerJs },
     { name: 'viewer.css', data: input.viewerCss },
-    { name: 'data/schema.json.gz', data: await gzip(schemaJson), compress: false },
-    { name: 'data/comments.csv.gz', data: await gzip(comments), compress: false },
+    ...Object.entries(schemaCsv).map(([file, csv]) => ({ name: `data/${file}`, data: text(csv) })),
+    { name: 'data/comments.csv', data: text(comments) },
     { name: '.nojekyll', data: new Uint8Array() },
   ];
   return createZip(entries);

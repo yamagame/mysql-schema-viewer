@@ -104,8 +104,8 @@ describe('export', () => {
     comment: (_t: string, _c: string, o?: string) => o,
     issues: lint(before), warnings: [],
   };
-  it('HTMLとConfluence wikiに出力できる', async () => {
-    const { toHtml, toWiki } = await import('../src/lib/export');
+  it('HTMLに出力できる', async () => {
+    const { toHtml } = await import('../src/lib/export');
     const html = await toHtml({
       ...input,
       comment: (t, c, o) => (t === 'users' && c === 'email' ? 'メール, "引用"\n改行' : o),
@@ -121,9 +121,5 @@ describe('export', () => {
     expect(data.tables[0].columns[1].comment).toBe('ログインID');
     expect(await unpack('d-comments')).toBe('table,column,comment\nusers,email,"メール, ""引用""\n改行"');
     expect(html).toContain('<!DOCTYPE html>');
-    const wiki = toWiki(input);
-    expect(wiki).toContain('h2. users');
-    expect(wiki).toContain('||名前||型||NULL||デフォルト||その他||コメント||');
-    expect(wiki).toContain('ログインID');
   });
 });

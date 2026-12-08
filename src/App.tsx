@@ -3,7 +3,7 @@ import { DiffView } from './components/DiffView';
 import { ErDiagram } from './components/ErDiagram';
 import { SourceLoader, type Source } from './components/SourceLoader';
 import { TableDetail } from './components/TableDetail';
-import { toHtml, toWiki } from './lib/export';
+import { toHtml } from './lib/export';
 import { lint } from './lib/lint';
 import { relations } from './lib/relations';
 
@@ -76,13 +76,12 @@ export function App() {
   const matched = tables.filter(
     (t) => t.name.toLowerCase().includes(q) || t.columns.some((c) => c.name.toLowerCase().includes(q)),
   );
-  const download = async (kind: 'html' | 'wiki') => {
+  const download = async () => {
     const input = { title: source.label, tables, relations: rels, comment, issues, warnings: source.schema.warnings, selected };
-    const body = kind === 'html' ? await toHtml(input) : toWiki(input);
-    const type = kind === 'html' ? 'text/html' : 'text/plain';
+    const body = await toHtml(input);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([body], { type: `${type};charset=utf-8` }));
-    a.download = `${source.label.replace(/[^\w.-]+/g, '_')}.${kind === 'html' ? 'html' : 'confluence.txt'}`;
+    a.href = URL.createObjectURL(new Blob([body], { type: 'text/html;charset=utf-8' }));
+    a.download = `${source.label.replace(/[^\w.-]+/g, '_')}.html`;
     a.click();
     URL.revokeObjectURL(a.href);
   };
@@ -105,8 +104,7 @@ export function App() {
           ))}
         </nav>
         <label><input type="checkbox" checked={inferred} onChange={(e) => setInferred(e.target.checked)} /> 推測リレーションを表示</label>
-        <button onClick={() => download('html')}>HTMLでダウンロード</button>
-        <button onClick={() => download('wiki')}>Confluence形式でダウンロード</button>
+        <button onClick={download}>HTMLでダウンロード</button>
         <button onClick={() => { setSource(null); setOther(null); setQuery(''); }}>別のスキーマを開く</button>
       </header>
       <aside>

@@ -20,13 +20,9 @@ const extra = (c: Table['columns'][number]) =>
   [c.autoIncrement && 'AUTO_INCREMENT', c.onUpdate && `ON UPDATE ${c.onUpdate}`, c.generated && `AS (${c.generated})`, c.collation]
     .filter(Boolean).join(' ');
 
-const relatedTo = (rels: Relation[], t: Table) => rels.filter((r) => r.table === t.name || r.refTable === t.name);
-const relText = (r: Relation) =>
-  `${r.table}.${r.columns.join(', ')} → ${r.refTable}.${r.refColumns.join(', ')} (${r.inferred ? '推測' : '外部キー'})`;
 
 const esc = (s = '') => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
 
-const SEVERITY = { error: 'エラー', warning: '警告', info: '情報' };
 const ER_WIDTH = 260;
 
 /** ER図の配置。アプリと同じ dagre の設定で、エクスポート時に座標を確定させる */
@@ -265,47 +261,4 @@ export async function toHtml({ title, tables, relations, comment, issues, warnin
 <script>${SCRIPT}</script>
 </body></html>
 `;
-}
-
-/** Confluence ウィキマークアップ (Bob Swift の CLI / アドオンが受け付ける形式) */
-const cell = (s = '') => {
-  const v = s.replace(/\r?\n/g, '\\\\ ').replace(/([|{}\[\]])/g, '\\$1');
-  return v.trim() === '' ? ' ' : v;
-};
-const mono = (s?: string) => (s ? `{{${cell(s)}}}` : ' ');
-
-export function toWiki({ title, tables, relations, comment, issues }: ExportInput): string {
-  const header = (...h: string[]) => `||${h.join('||')}||`;
-  const row = (...c: string[]) => `|${c.join('|')}|`;
-  const out = [`h1. ${cell(title)}`, '', `${tables.length}テーブル`, '', '{toc:maxLevel=2}', ''];
-  out.push('h2. 設計チェック', '');
-  if (issues.length === 0) out.push('問題は見つかりませんでした。', '');
-  else {
-    out.push(header('重要度', 'テーブル', '項目', '内容'));
-    for (const x of issues) out.push(row(SEVERITY[x.severity], mono(x.table), cell(x.rule), cell(x.message)));
-    out.push('');
-  }
-  for (const t of tables) {
-    const rels = relatedTo(relations, t);
-    out.push(`h2. ${cell(t.name)}`, '');
-    const meta = [t.engine, t.charset, t.collation].filter(Boolean).join(' / ');
-    if (meta) out.push(`_${cell(meta)}_`, '');
-    const tc = comment(t.name, '', t.comment);
-    if (tc) out.push(`コメント: ${cell(tc)}`, '');
-    out.push('h3. カラム', header('名前', '型', 'NULL', 'デフォルト', 'その他', 'コメント'));
-    for (const c of t.columns) {
-      out.push(row(mono(c.name), mono(c.type), c.nullable ? '○' : ' ', mono(c.default), cell(extra(c)), cell(comment(t.name, c.name, c.comment))));
-    }
-    out.push('', 'h3. インデックス', header('名前', '種類', 'カラム'));
-    for (const i of t.indexes) out.push(row(mono(i.name), i.kind, mono(i.columns.join(', '))));
-    out.push('', 'h3. リレーション');
-    if (rels.length) {
-      out.push(header('参照元', '参照先', '根拠'));
-      for (const r of rels) {
-        out.push(row(mono(`${r.table}.${r.columns.join(', ')}`), mono(`${r.refTable}.${r.refColumns.join(', ')}`), r.inferred ? '推測' : '外部キー'));
-      }
-    } else out.push('なし');
-    out.push('');
-  }
-  return out.join('\n');
 }

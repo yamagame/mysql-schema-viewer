@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { DiffView } from './components/DiffView';
 import { ErDiagram } from './components/ErDiagram';
 import { SourceLoader, type Source } from './components/SourceLoader';
@@ -16,6 +16,40 @@ export function App() {
   const [selected, setSelected] = useState('');
   const [query, setQuery] = useState('');
   const [inferred, setInferred] = useState(true);
+
+  // ローカルSQLiteに保存した編集済みコメント (キー: テーブル\0カラム)
+  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const sourceLabel = source?.label;
+  useEffect(() => {
+    setOverrides({});
+    if (sourceLabel === undefined) return;
+    let stale = false;
+    fetch(`/api/comments?source=${encodeURIComponent(sourceLabel)}`)
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: { table: string; column: string; comment: string }[]) => {
+        if (!stale) setOverrides(Object.fromEntries(rows.map((r) => [`${r.table}\0${r.column}`, r.comment])));
+      })
+      .catch(() => {});
+    return () => { stale = true; };
+  }, [sourceLabel]);
+  const comment = useCallback(
+    (table: string, column: string, original?: string) => overrides[`${table}\0${column}`] ?? original,
+    [overrides],
+  );
+  const saveComment = useCallback(async (table: string, column: string, text: string) => {
+    const res = await fetch('/api/comments', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: sourceLabel, table, column, comment: text }),
+    });
+    if (!res.ok) throw new Error('save failed');
+    setOverrides((prev) => {
+      const next = { ...prev };
+      if (text === '') delete next[`${table}\0${column}`];
+      else next[`${table}\0${column}`] = text;
+      return next;
+    });
+  }, [sourceLabel]);
 
   const rels = useMemo(() => (source ? relations(source.schema, inferred) : []), [source, inferred]);
   const issues = useMemo(() => (source ? lint(source.schema) : []), [source]);
@@ -69,7 +103,7 @@ export function App() {
             <li key={t.name}>
               <button
                 className={t.name === selected ? 'active' : ''}
-                title={t.comment}
+                title={comment(t.name, '', t.comment)}
                 onClick={() => (view === 'er' ? setSelected(t.name) : open(t.name))}
               >
                 {t.name}
@@ -85,7 +119,7 @@ export function App() {
             <ul>{source.schema.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
           </details>
         )}
-        {view === 'tables' && table && <TableDetail table={table} relations={rels} onSelect={open} />}
+        {view === 'tables' && table && <TableDetail table={table} relations={rels} onSelect={open} comment={comment} onComment={saveComment} />}
         {view === 'er' && <ErDiagram tables={tables} relations={rels} selected={selected} onSelect={setSelected} />}
         {view === 'lint' && (
           <div className="detail">

@@ -52,3 +52,6 @@ th { background: var(--panel); white-space: nowrap; }
 .er-column { display: flex; gap: 6px; height: 22px; line-height: 22px; padding: 0 8px; white-space: nowrap; }
 .er-key { width: 18px; color: var(--accent); font-weight: 700; }
 .er-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+
+.comment-edit { display: inline-flex; gap: 4px; align-items: center; }
+.comment-edit input { min-width: 14em; }

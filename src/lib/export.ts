@@ -29,8 +29,8 @@ const esc = (s = '') => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;
 const SEVERITY = { error: 'エラー', warning: '警告', info: '情報' };
 const ER_WIDTH = 260;
 
-/** ER図のSVG。レイアウトはエクスポート時に確定させる (アプリと同じ dagre の設定) */
-function erSvg(tables: Table[], rels: Relation[], keysOnly: boolean): string {
+/** ER図の配置。アプリと同じ dagre の設定で、エクスポート時に座標を確定させる */
+function erLayout(tables: Table[], rels: Relation[], keysOnly: boolean) {
   const graph = new dagre.graphlib.Graph({ multigraph: true });
   graph.setGraph({ rankdir: 'LR', nodesep: 30, ranksep: 100 });
   graph.setDefaultEdgeLabel(() => ({}));
@@ -39,48 +39,49 @@ function erSvg(tables: Table[], rels: Relation[], keysOnly: boolean): string {
   const cards = tables.map((t) => {
     const pk = primaryKey(t);
     const fk = new Set(visible.filter((r) => r.table === t.name).flatMap((r) => r.columns));
-    const columns = t.columns
-      .map((c) => ({ name: c.name, type: c.type, key: pk.includes(c.name) ? 'PK' : fk.has(c.name) ? 'FK' : '' }))
-      .filter((c) => !keysOnly || c.key);
-    graph.setNode(t.name, { width: ER_WIDTH, height: 34 + columns.length * 22 });
-    return { t, columns };
+    const cols = t.columns
+      .map((c) => [c.name, c.type.split('(')[0], pk.includes(c.name) ? 'PK' : fk.has(c.name) ? 'FK' : ''])
+      .filter((c) => !keysOnly || c[2]);
+    graph.setNode(t.name, { width: ER_WIDTH, height: 34 + cols.length * 22 });
+    return cols;
   });
   visible.forEach((r, i) => graph.setEdge(r.refTable, r.table, {}, String(i)));
   dagre.layout(graph);
+  const r1 = (n: number) => Math.round(n * 10) / 10;
   const { width = 0, height = 0 } = graph.graph();
-  const M = 20;
-
-  const edges = visible.map((r, i) => {
-    let pts = graph.edge(r.refTable, r.table, String(i)).points as { x: number; y: number }[];
-    if (r.table === r.refTable) {
-      // 自己参照は dagre の経路が不自然になるため、ノードの右側に小さな輪を描く
-      const n = graph.node(r.table);
-      const x = n.x + n.width / 2;
-      const y = n.y - n.height / 2 + 17;
-      pts = [{ x, y }, { x: x + 30, y }, { x: x + 30, y: y + 24 }, { x, y: y + 24 }];
-    }
-    const mid = pts[Math.floor(pts.length / 2)];
-    return `<g class="er-edge${r.inferred ? ' inferred' : ''}" data-a="${index.get(r.refTable)}" data-b="${index.get(r.table)}">
-<path d="M${pts.map((p) => `${p.x + M},${p.y + M}`).join(' L')}" fill="none" stroke="currentColor" ${r.inferred ? 'stroke-dasharray="6 4"' : ''} marker-start="url(#arrow)"/>
-<text x="${mid.x + M}" y="${mid.y + M - 4}" font-size="11" text-anchor="middle" fill="currentColor">${esc(r.columns.join(', '))}</text></g>`;
-  });
-  const nodes = cards.map(({ t, columns }, i) => {
-    const p = graph.node(t.name);
-    const x = p.x - p.width / 2 + M;
-    const y = p.y - p.height / 2 + M;
-    return `<g class="er-node" data-i="${i}" transform="translate(${x},${y})">
-<rect width="${p.width}" height="${p.height}" rx="6" class="er-box"/>
-<path d="M0,32 V6 a6,6 0 0 1 6,-6 H${p.width - 6} a6,6 0 0 1 6,6 V32 Z" class="er-head"/>
-<text x="8" y="21" font-weight="700" font-size="13">${esc(t.name)}</text>
-${columns.map((c, j) => `<text y="${44 + j * 22}" font-size="12"><tspan x="8" class="er-key">${c.key}</tspan><tspan x="30">${esc(c.name)}</tspan><tspan x="${p.width - 8}" text-anchor="end" class="muted">${esc(c.type.split('(')[0])}</tspan></text>`).join('')}
-</g>`;
-  });
-  return `<svg class="er-svg ${keysOnly ? 'keys' : 'full'}" width="${width + M * 2}" height="${height + M * 2}" xmlns="http://www.w3.org/2000/svg">
-<defs><marker id="arrow-${keysOnly ? 'k' : 'f'}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
-${edges.join('\n').replaceAll('url(#arrow)', `url(#arrow-${keysOnly ? 'k' : 'f'})`)}
-${nodes.join('\n')}
-</svg>`;
+  return {
+    w: Math.ceil(width), h: Math.ceil(height),
+    nodes: tables.map((t, i) => {
+      const p = graph.node(t.name);
+      return { x: r1(p.x - p.width / 2), y: r1(p.y - p.height / 2), w: p.width, h: p.height, cols: cards[i] };
+    }),
+    edges: visible.map((r, i) => {
+      let pts = graph.edge(r.refTable, r.table, String(i)).points as { x: number; y: number }[];
+      if (r.table === r.refTable) {
+        // 自己参照は dagre の経路が不自然になるため、ノードの右側に小さな輪を描く
+        const n = graph.node(r.table);
+        const x = n.x + n.width / 2;
+        const y = n.y - n.height / 2 + 17;
+        pts = [{ x, y }, { x: x + 30, y }, { x: x + 30, y: y + 24 }, { x, y: y + 24 }];
+      }
+      return {
+        a: index.get(r.refTable)!, b: index.get(r.table)!, label: r.columns.join(', '),
+        inferred: r.inferred, pts: pts.map((p) => [r1(p.x), r1(p.y)]),
+      };
+    }),
+  };
 }
+
+/** gzip して base64 にする (Node 22 / ブラウザの CompressionStream) */
+async function gzipBase64(text: string): Promise<string> {
+  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'));
+  const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+const csvField = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
 
 const CSS = `
 :root{color-scheme:light dark;--bg:light-dark(#fff,#16181d);--panel:light-dark(#f5f6f8,#1f222a);--text:light-dark(#1c1e22,#e6e8ec);--muted:light-dark(#666c78,#9aa1ae);--line:light-dark(#d9dce2,#353a45);--accent:light-dark(#1d5fd1,#7aa7ff);font-family:system-ui,sans-serif;font-size:14px}
@@ -109,9 +110,93 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--line);pad
 `;
 
 const SCRIPT = `
-(() => {
+(async () => {
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const unpack = async (id) => {
+    const bin = atob(document.getElementById(id).textContent.trim());
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  };
+  const parseCsv = (text) => {
+    const rows = []; let row = [], f = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+      else if (c === '"') q = true;
+      else if (c === ',') { row.push(f); f = ''; }
+      else if (c === '\\n') { row.push(f); rows.push(row); row = []; f = ''; }
+      else if (c !== '\\r') f += c;
+    }
+    if (f !== '' || row.length) { row.push(f); rows.push(row); }
+    return rows.slice(1);
+  };
+  const root = document.getElementById('root');
+  let data, overrides = new Map();
+  try {
+    data = JSON.parse(await unpack('d-schema'));
+    for (const [t, c, v] of parseCsv(await unpack('d-comments'))) overrides.set(t + '\\0' + c, v);
+  } catch (e) {
+    root.textContent = 'このブラウザはデータの展開 (DecompressionStream) に対応していません。';
+    return;
+  }
+  const SEVERITY = { error: 'エラー', warning: '警告', info: '情報' };
+  const cm = (t, c, orig) => (overrides.has(t + '\\0' + c) ? overrides.get(t + '\\0' + c) : orig);
+  const tables = data.tables;
+  const index = new Map(tables.map((t, i) => [t.name, i]));
+  const row = (cells, th) => '<tr>' + cells.map((c) => (th ? '<th>' + esc(c) + '</th>' : '<td>' + (c == null ? '' : c) + '</td>')).join('') + '</tr>';
+  const code = (s) => (s ? '<code>' + esc(s) + '</code>' : '');
+  const link = (name) => (index.has(name) ? '<button class="link" data-open="' + index.get(name) + '">' + esc(name) + '</button>' : esc(name));
+
+  const detail = (t, i) => {
+    const rels = data.relations.filter((r) => r.table === t.name || r.refTable === t.name);
+    return '<div class="detail" data-pane="tables" data-detail="' + i + '"><h2>' + esc(t.name) + '</h2>' +
+      '<p class="muted">' + esc([t.engine, t.charset, t.collation].filter(Boolean).join(' / ')) + '</p>' +
+      '<p>コメント: ' + esc(cm(t.name, '', t.comment)) + '</p><h3>カラム</h3>' +
+      '<table><thead>' + row(['名前', '型', 'NULL', 'デフォルト', 'その他', 'コメント'], true) + '</thead><tbody>' +
+      t.columns.map((c) => row([code(c.name), code(c.type), c.nullable ? '○' : '', code(c.default), esc(c.extra), esc(cm(t.name, c.name, c.comment))])).join('') +
+      '</tbody></table><h3>インデックス</h3><table><thead>' + row(['名前', '種類', 'カラム'], true) + '</thead><tbody>' +
+      t.indexes.map((x) => row([code(x.name), esc(x.kind), code(x.columns.join(', '))])).join('') + '</tbody></table><h3>リレーション</h3>' +
+      (rels.length === 0 ? '<p class="muted">なし</p>' :
+        '<table><thead>' + row(['参照元', '参照先', '根拠'], true) + '</thead><tbody>' +
+        rels.map((r) => '<tr' + (r.inferred ? ' class="inferred"' : '') + '>' +
+          '<td>' + link(r.table) + '.' + code(r.columns.join(', ')) + '</td><td>' + link(r.refTable) + '.' + code(r.refColumns.join(', ')) + '</td><td>' + (r.inferred ? '推測' : '外部キー') + '</td></tr>').join('') +
+        '</tbody></table>') + '</div>';
+  };
+
+  const lintPane = '<div class="detail" data-pane="lint"><h2>設計チェック</h2>' +
+    (data.issues.length === 0 ? '<p>問題は見つかりませんでした。</p>' :
+      '<table><thead>' + row(['重要度', 'テーブル', '項目', '内容'], true) + '</thead><tbody>' +
+      data.issues.map((x) => row(['<span class="badge ' + x.severity + '">' + SEVERITY[x.severity] + '</span>', link(x.table), esc(x.rule), esc(x.message)])).join('') + '</tbody></table>') + '</div>';
+
+  const svg = (L, keys) => {
+    const M = 20, mk = keys ? 'k' : 'f';
+    const edges = L.edges.map((e) => '<g class="er-edge' + (e.inferred ? ' inferred' : '') + '" data-a="' + e.a + '" data-b="' + e.b + '">' +
+      '<path d="M' + e.pts.map((p) => (p[0] + M) + ',' + (p[1] + M)).join(' L') + '" fill="none" stroke="currentColor"' + (e.inferred ? ' stroke-dasharray="6 4"' : '') + ' marker-start="url(#arrow-' + mk + ')"/>' +
+      '<text x="' + (e.pts[e.pts.length >> 1][0] + M) + '" y="' + (e.pts[e.pts.length >> 1][1] + M - 4) + '" font-size="11" text-anchor="middle">' + esc(e.label) + '</text></g>').join('');
+    const nodes = L.nodes.map((n, i) => '<g class="er-node" data-i="' + i + '" transform="translate(' + (n.x + M) + ',' + (n.y + M) + ')">' +
+      '<rect width="' + n.w + '" height="' + n.h + '" rx="6" class="er-box"/>' +
+      '<path d="M0,32 V6 a6,6 0 0 1 6,-6 H' + (n.w - 6) + ' a6,6 0 0 1 6,6 V32 Z" class="er-head"/>' +
+      '<text x="8" y="21" font-weight="700" font-size="13">' + esc(tables[i].name) + '</text>' +
+      n.cols.map((c, j) => '<text y="' + (44 + j * 22) + '" font-size="12"><tspan x="8" class="er-key">' + c[2] + '</tspan><tspan x="30">' + esc(c[0]) + '</tspan><tspan x="' + (n.w - 8) + '" text-anchor="end" class="muted">' + esc(c[1]) + '</tspan></text>').join('') + '</g>').join('');
+    return '<svg class="er-svg ' + (keys ? 'keys' : 'full') + '" width="' + (L.w + M * 2) + '" height="' + (L.h + M * 2) + '" xmlns="http://www.w3.org/2000/svg">' +
+      '<defs><marker id="arrow-' + mk + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>' + edges + nodes + '</svg>';
+  };
+
+  root.innerHTML = '<div class="app"><header><strong>MySQL Schema Viewer</strong>' +
+    '<span class="muted">' + esc(data.title) + ' (' + tables.length + 'テーブル)</span>' +
+    '<nav><button data-view="tables">テーブル</button><button data-view="er">ER図</button><button data-view="lint">チェック (' + data.issues.length + ')</button></nav>' +
+    '<label><input type="checkbox" id="inferred" checked> 推測リレーションを表示</label></header>' +
+    '<aside><input type="search" id="q" placeholder="テーブル・カラムを検索"><ul>' +
+    tables.map((t, i) => '<li data-search="' + esc([t.name].concat(t.columns.map((c) => c.name)).join(' ').toLowerCase()) + '"><button data-i="' + i + '" title="' + esc(cm(t.name, '', t.comment)) + '">' + esc(t.name) + '</button></li>').join('') +
+    '</ul></aside><main>' +
+    (data.warnings.length ? '<details><summary>解析できなかった箇所があります (' + data.warnings.length + ')</summary><ul>' + data.warnings.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul></details>' : '') +
+    tables.map(detail).join('') +
+    '<div class="er" data-pane="er"><div class="er-toolbar"><label><input type="checkbox" id="keys"' + (data.keysDefault ? ' checked' : '') + '> キー列のみ</label>' +
+    '<label><input type="checkbox" id="focus"> 選択テーブルの周辺のみ</label><span class="muted">実線: 外部キー / 破線: 推測</span></div>' +
+    '<div class="er-canvas">' + svg(data.er.full, false) + svg(data.er.keys, true) + '</div></div>' + lintPane + '</main></div>';
+
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-  let view = 'tables', sel = 0;
+  let view = 'tables', sel = Math.max(0, index.get(data.selected) || 0);
   const show = () => {
     $$('[data-pane]').forEach((p) => (p.hidden = p.dataset.pane !== view));
     $$('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
@@ -128,7 +213,7 @@ const SCRIPT = `
     document.body.classList.toggle('no-inferred', !document.getElementById('inferred').checked);
   };
   const open = (i) => { sel = i; view = 'tables'; show(); };
-  document.addEventListener('click', (e) => {
+  root.addEventListener('click', (e) => {
     const t = e.target.closest('[data-view],[data-open],aside [data-i],.er-node');
     if (!t) return;
     if (t.dataset.view) { view = t.dataset.view; show(); }
@@ -145,70 +230,39 @@ const SCRIPT = `
 })();
 `;
 
-/** アプリと同じ見た目・操作 (検索、タブ、ER図、設計チェック) を持つ単一ファイルのHTML */
-export function toHtml({ title, tables, relations, comment, issues, warnings, selected }: ExportInput): string {
-  const index = new Map(tables.map((t, i) => [t.name, i]));
-  const row = (cells: (string | undefined)[], th = false, cls = '') =>
-    `<tr${cls ? ` class="${cls}"` : ''}>${cells.map((c) => (th ? `<th>${esc(c)}</th>` : `<td>${c ?? ''}</td>`)).join('')}</tr>`;
-  const code = (s?: string) => (s ? `<code>${esc(s)}</code>` : '');
-  const link = (name: string) =>
-    index.has(name) ? `<button class="link" data-open="${index.get(name)}">${esc(name)}</button>` : esc(name);
-  const first = Math.max(0, index.get(selected ?? '') ?? 0);
-
-  const details = tables.map((t, i) => {
-    const rels = relatedTo(relations, t);
-    return `<div class="detail" data-pane="tables" data-detail="${i}">
-<h2>${esc(t.name)}</h2>
-<p class="muted">${esc([t.engine, t.charset, t.collation].filter(Boolean).join(' / '))}</p>
-<p>コメント: ${esc(comment(t.name, '', t.comment))}</p>
-<h3>カラム</h3>
-<table><thead>${row(['名前', '型', 'NULL', 'デフォルト', 'その他', 'コメント'], true)}</thead><tbody>
-${t.columns.map((c) => row([code(c.name), code(c.type), c.nullable ? '○' : '', code(c.default), esc(extra(c)), esc(comment(t.name, c.name, c.comment))])).join('\n')}</tbody></table>
-<h3>インデックス</h3>
-<table><thead>${row(['名前', '種類', 'カラム'], true)}</thead><tbody>
-${t.indexes.map((x) => row([code(x.name), esc(x.kind), code(x.columns.join(', '))])).join('\n')}</tbody></table>
-<h3>リレーション</h3>
-${rels.length === 0 ? '<p class="muted">なし</p>' : `<table><thead>${row(['参照元', '参照先', '根拠'], true)}</thead><tbody>
-${rels.map((r) => row([`${link(r.table)}.${code(r.columns.join(', '))}`, `${link(r.refTable)}.${code(r.refColumns.join(', '))}`, r.inferred ? '推測' : '外部キー'], false, r.inferred ? 'inferred' : '')).join('\n')}</tbody></table>`}
-</div>`;
-  });
-
-  const lintPane = `<div class="detail" data-pane="lint"><h2>設計チェック</h2>
-${issues.length === 0 ? '<p>問題は見つかりませんでした。</p>' : `<table><thead>${row(['重要度', 'テーブル', '項目', '内容'], true)}</thead><tbody>
-${issues.map((x) => row([`<span class="badge ${x.severity}">${SEVERITY[x.severity]}</span>`, link(x.table), esc(x.rule), esc(x.message)])).join('\n')}</tbody></table>`}</div>`;
-
-  const keysDefault = tables.length > 15;
-  const body = `<div class="app">
-<header>
-<strong>MySQL Schema Viewer</strong>
-<span class="muted">${esc(title)} (${tables.length}テーブル)</span>
-<nav><button data-view="tables">テーブル</button><button data-view="er">ER図</button><button data-view="lint">チェック (${issues.length})</button></nav>
-<label><input type="checkbox" id="inferred" checked> 推測リレーションを表示</label>
-</header>
-<aside>
-<input type="search" id="q" placeholder="テーブル・カラムを検索">
-<ul>${tables.map((t, i) => `<li data-search="${esc([t.name, ...t.columns.map((c) => c.name)].join(' ').toLowerCase())}"><button data-i="${i}" title="${esc(comment(t.name, '', t.comment))}">${esc(t.name)}</button></li>`).join('')}</ul>
-</aside>
-<main>
-${warnings.length ? `<details><summary>解析できなかった箇所があります (${warnings.length})</summary><ul>${warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details>` : ''}
-${details.join('\n')}
-<div class="er" data-pane="er">
-<div class="er-toolbar">
-<label><input type="checkbox" id="keys"${keysDefault ? ' checked' : ''}> キー列のみ</label>
-<label><input type="checkbox" id="focus"> 選択テーブルの周辺のみ</label>
-<span class="muted">実線: 外部キー / 破線: 推測</span>
-</div>
-<div class="er-canvas">${erSvg(tables, relations, false)}${erSvg(tables, relations, true)}</div>
-</div>
-${lintPane}
-</main>
-</div>`;
-
+/**
+ * アプリと同じ見た目・操作 (検索、タブ、ER図、設計チェック) を持つ単一ファイルのHTML。
+ * スキーマは gzip+base64 のJSON、編集したコメントは gzip+base64 のCSVとして埋め込み、
+ * 表示は読み込み時にJSで組み立てる。
+ */
+export async function toHtml({ title, tables, relations, comment, issues, warnings, selected }: ExportInput): Promise<string> {
+  const schema = {
+    title, selected, warnings, issues, relations,
+    keysDefault: tables.length > 15,
+    tables: tables.map((t) => ({
+      name: t.name, engine: t.engine, charset: t.charset, collation: t.collation, comment: t.comment,
+      columns: t.columns.map((c) => ({ name: c.name, type: c.type, nullable: c.nullable, default: c.default, extra: extra(c), comment: c.comment })),
+      indexes: t.indexes.map((i) => ({ name: i.name, kind: i.kind, columns: i.columns })),
+    })),
+    er: { full: erLayout(tables, relations, false), keys: erLayout(tables, relations, true) },
+  };
+  // 元のコメントから変更されたものだけをCSVにする
+  const csv = ['table,column,comment'];
+  for (const t of tables) {
+    const items: [string, string | undefined][] = [['', t.comment], ...t.columns.map((c): [string, string | undefined] => [c.name, c.comment])];
+    for (const [col, original] of items) {
+      const value = comment(t.name, col, original);
+      if (value !== undefined && value !== (original ?? '')) csv.push([t.name, col, value].map(csvField).join(','));
+    }
+  }
+  const [data, comments] = await Promise.all([gzipBase64(JSON.stringify(schema)), gzipBase64(csv.join('\n'))]);
   return `<!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>${CSS}</style></head><body>
-${body}
-<script>var __first=${first};${SCRIPT.replace("let view = 'tables', sel = 0;", "let view = 'tables', sel = __first;")}</script>
+<style>${CSS.trim()}</style></head><body>
+<div id="root">読み込み中...</div>
+<script id="d-schema" type="application/octet-stream">${data}</script>
+<script id="d-comments" type="application/octet-stream">${comments}</script>
+<script>${SCRIPT}</script>
 </body></html>
 `;
 }

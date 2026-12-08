@@ -106,11 +106,21 @@ describe('export', () => {
   };
   it('HTMLとConfluence wikiに出力できる', async () => {
     const { toHtml, toWiki } = await import('../src/lib/export');
-    const html = toHtml(input);
+    const html = await toHtml({
+      ...input,
+      comment: (t, c, o) => (t === 'users' && c === 'email' ? 'メール, "引用"\n改行' : o),
+    });
+    expect(html).not.toContain('ログインID');
+    const unpack = async (id: string) => {
+      const b64 = html.match(new RegExp(`id="${id}"[^>]*>([^<]+)<`))![1];
+      const stream = new Blob([Buffer.from(b64, 'base64')]).stream().pipeThrough(new DecompressionStream('gzip'));
+      return new Response(stream).text();
+    };
+    const data = JSON.parse(await unpack('d-schema'));
+    expect(data.tables).toHaveLength(6);
+    expect(data.tables[0].columns[1].comment).toBe('ログインID');
+    expect(await unpack('d-comments')).toBe('table,column,comment\nusers,email,"メール, ""引用""\n改行"');
     expect(html).toContain('<!DOCTYPE html>');
-    expect(html).toContain('ログインID');
-    expect(html).toContain('<svg');
-    expect(html).toContain('設計チェック');
     const wiki = toWiki(input);
     expect(wiki).toContain('h2. users');
     expect(wiki).toContain('||名前||型||NULL||デフォルト||その他||コメント||');

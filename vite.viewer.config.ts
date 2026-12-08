@@ -7,7 +7,8 @@ export default defineConfig({
   publicDir: false,
   build: {
     outDir: 'public/viewer',
-    emptyOutDir: true,
+    // watch 中の再ビルドで一瞬ファイルが消えないようにする (出力名は固定)
+    emptyOutDir: false,
     cssCodeSplit: false,
     rollupOptions: {
       input: 'src/viewer/main.tsx',

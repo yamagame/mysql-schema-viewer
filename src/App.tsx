@@ -5,7 +5,8 @@ import { buildPackage } from './lib/package';
 
 async function fetchViewer(file: string) {
   const res = await fetch(`/viewer/${file}`);
-  if (!res.ok) throw new Error(file);
+  // 未ビルドのとき、開発サーバーは index.html を 200 で返す
+  if (!res.ok || res.headers.get('content-type')?.includes('text/html')) throw new Error(file);
   return new Uint8Array(await res.arrayBuffer());
 }
 

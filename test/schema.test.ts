@@ -102,12 +102,15 @@ describe('export', () => {
   const input = {
     title: 't', tables: before.tables, relations: relations(before, true),
     comment: (_t: string, _c: string, o?: string) => o,
+    issues: lint(before), warnings: [],
   };
   it('HTMLとConfluence wikiに出力できる', async () => {
     const { toHtml, toWiki } = await import('../src/lib/export');
     const html = toHtml(input);
     expect(html).toContain('<!DOCTYPE html>');
     expect(html).toContain('ログインID');
+    expect(html).toContain('<svg');
+    expect(html).toContain('設計チェック');
     const wiki = toWiki(input);
     expect(wiki).toContain('h2. users');
     expect(wiki).toContain('||名前||型||NULL||デフォルト||その他||コメント||');

@@ -77,7 +77,7 @@ export function App() {
     (t) => t.name.toLowerCase().includes(q) || t.columns.some((c) => c.name.toLowerCase().includes(q)),
   );
   const download = (kind: 'html' | 'wiki') => {
-    const input = { title: source.label, tables, relations: rels, comment };
+    const input = { title: source.label, tables, relations: rels, comment, issues, warnings: source.schema.warnings, selected };
     const body = kind === 'html' ? toHtml(input) : toWiki(input);
     const type = kind === 'html' ? 'text/html' : 'text/plain';
     const a = document.createElement('a');

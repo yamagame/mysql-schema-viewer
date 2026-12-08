@@ -4,10 +4,11 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n api,web \"tsx watch server/index.ts\" \"vite\"",
-    "build": "tsc --noEmit && vite build",
+    "dev": "concurrently -k -n api,web,viewer \"tsx watch server/index.ts\" \"vite\" \"vite build -c vite.viewer.config.ts --watch\"",
+    "build": "tsc --noEmit && npm run build:viewer && vite build",
     "start": "tsx server/index.ts",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:viewer": "vite build -c vite.viewer.config.ts"
   },
   "dependencies": {
     "@dagrejs/dagre": "^3.1.4",

@@ -1,22 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { DiffView } from './components/DiffView';
-import { ErDiagram } from './components/ErDiagram';
+import { useCallback, useEffect, useState } from 'react';
+import { SchemaView } from './components/SchemaView';
 import { SourceLoader, type Source } from './components/SourceLoader';
-import { TableDetail } from './components/TableDetail';
-import { toHtml } from './lib/export';
-import { lint } from './lib/lint';
-import { relations } from './lib/relations';
+import { buildPackage } from './lib/package';
 
-const VIEWS = { tables: 'テーブル', er: 'ER図', lint: 'チェック', diff: '差分比較' };
-const SEVERITY = { error: 'エラー', warning: '警告', info: '情報' };
+async function fetchViewer(file: string) {
+  const res = await fetch(`/viewer/${file}`);
+  if (!res.ok) throw new Error(file);
+  return new Uint8Array(await res.arrayBuffer());
+}
 
 export function App() {
   const [source, setSource] = useState<Source | null>(null);
-  const [other, setOther] = useState<Source | null>(null);
-  const [view, setView] = useState<keyof typeof VIEWS>('tables');
-  const [selected, setSelected] = useState('');
-  const [query, setQuery] = useState('');
-  const [inferred, setInferred] = useState(true);
 
   // ローカルSQLiteに保存した編集済みコメント (キー: テーブル\0カラム)
   const [overrides, setOverrides] = useState<Record<string, string>>({});
@@ -52,108 +46,43 @@ export function App() {
     });
   }, [sourceLabel]);
 
-  const rels = useMemo(() => (source ? relations(source.schema, inferred) : []), [source, inferred]);
-  const issues = useMemo(() => (source ? lint(source.schema) : []), [source]);
-
   if (!source) {
     return (
       <main className="welcome">
         <h1>MySQL Schema Viewer</h1>
-        <SourceLoader
-          title="スキーマを読み込む"
-          onLoad={(s) => {
-            setSource(s);
-            setSelected(s.schema.tables[0].name);
-          }}
-        />
+        <SourceLoader title="スキーマを読み込む" onLoad={setSource} />
       </main>
     );
   }
 
-  const tables = [...source.schema.tables].sort((a, b) => a.name.localeCompare(b.name));
-  const table = tables.find((t) => t.name === selected);
-  const q = query.toLowerCase();
-  const matched = tables.filter(
-    (t) => t.name.toLowerCase().includes(q) || t.columns.some((c) => c.name.toLowerCase().includes(q)),
-  );
-  const download = async () => {
-    const input = { title: source.label, tables, relations: rels, comment, issues, warnings: source.schema.warnings, selected };
-    const body = await toHtml(input);
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([body], { type: 'text/html;charset=utf-8' }));
-    a.download = `${source.label.replace(/[^\w.-]+/g, '_')}.html`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
-  const open = (name: string) => {
-    if (!tables.some((t) => t.name === name)) return;
-    setSelected(name);
-    setView('tables');
+  // GitHub / GitLab Pages に置ける静的ファイル一式をZIPでダウンロードする
+  const download = async (selected: string) => {
+    try {
+      const [viewerJs, viewerCss] = await Promise.all([fetchViewer('viewer.js'), fetchViewer('viewer.css')]);
+      const blob = await buildPackage({ title: source.label, schema: source.schema, overrides, selected, viewerJs, viewerCss });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${source.label.replace(/[^\w.-]+/g, '_')}.zip`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch {
+      alert('ビューアーのファイルを取得できません。npm run build:viewer を実行してください。');
+    }
   };
 
   return (
-    <div className="app">
-      <header>
-        <strong>MySQL Schema Viewer</strong>
-        <span className="muted">{source.label} ({tables.length}テーブル)</span>
-        <nav className="tabs">
-          {(Object.keys(VIEWS) as (keyof typeof VIEWS)[]).map((v) => (
-            <button key={v} className={view === v ? 'active' : ''} onClick={() => setView(v)}>
-              {VIEWS[v]}{v === 'lint' && ` (${issues.length})`}
-            </button>
-          ))}
-        </nav>
-        <label><input type="checkbox" checked={inferred} onChange={(e) => setInferred(e.target.checked)} /> 推測リレーションを表示</label>
-        <button onClick={download}>HTMLでダウンロード</button>
-        <button onClick={() => { setSource(null); setOther(null); setQuery(''); }}>別のスキーマを開く</button>
-      </header>
-      <aside>
-        <input type="search" placeholder="テーブル・カラムを検索" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <ul>
-          {matched.map((t) => (
-            <li key={t.name}>
-              <button
-                className={t.name === selected ? 'active' : ''}
-                title={comment(t.name, '', t.comment)}
-                onClick={() => (view === 'er' ? setSelected(t.name) : open(t.name))}
-              >
-                {t.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      </aside>
-      <main>
-        {source.schema.warnings.length > 0 && (
-          <details className="warnings">
-            <summary>解析できなかった箇所があります ({source.schema.warnings.length})</summary>
-            <ul>{source.schema.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
-          </details>
-        )}
-        {view === 'tables' && table && <TableDetail table={table} relations={rels} onSelect={open} comment={comment} onComment={saveComment} />}
-        {view === 'er' && <ErDiagram tables={tables} relations={rels} selected={selected} onSelect={setSelected} />}
-        {view === 'lint' && (
-          <div className="detail">
-            <h2>設計チェック</h2>
-            {issues.length === 0 ? <p>問題は見つかりませんでした。</p> : (
-              <table>
-                <thead><tr><th>重要度</th><th>テーブル</th><th>項目</th><th>内容</th></tr></thead>
-                <tbody>
-                  {issues.map((issue, i) => (
-                    <tr key={i}>
-                      <td><span className={`badge ${issue.severity}`}>{SEVERITY[issue.severity]}</span></td>
-                      <td><button className="link" onClick={() => open(issue.table)}>{issue.table}</button></td>
-                      <td>{issue.rule}</td>
-                      <td>{issue.message}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        )}
-        {view === 'diff' && <DiffView base={source} other={other} setOther={setOther} />}
-      </main>
-    </div>
+    <SchemaView
+      key={source.label}
+      source={source}
+      comment={comment}
+      onComment={saveComment}
+      diff
+      headerActions={({ selected }) => (
+        <>
+          <button onClick={() => download(selected)}>静的サイトをZIPでダウンロード</button>
+          <button onClick={() => setSource(null)}>別のスキーマを開く</button>
+        </>
+      )}
+    />
   );
 }

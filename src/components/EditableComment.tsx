@@ -4,13 +4,14 @@ import { useState } from 'react';
 export function EditableComment({ value, original, onSave }: {
   value?: string;
   original?: string;
-  onSave: (comment: string) => Promise<void>;
+  /** 指定しないと読み取り専用 */
+  onSave?: (comment: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   const save = async () => {
-    if (draft === null) return;
+    if (draft === null || !onSave) return;
     try {
       await onSave(draft.trim());
       setError('');
@@ -25,7 +26,7 @@ export function EditableComment({ value, original, onSave }: {
       <span className="comment-view">
         {value}
         {value !== original && <span className="muted" title={`元のコメント: ${original ?? ''}`}> (編集済)</span>}{' '}
-        <button className="link" onClick={() => setDraft(value ?? '')}>編集</button>
+        {onSave && <button className="link" onClick={() => setDraft(value ?? '')}>編集</button>}
       </span>
     );
   }

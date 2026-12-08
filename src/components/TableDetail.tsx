@@ -7,7 +7,8 @@ export function TableDetail({ table, relations, onSelect, comment, onComment }: 
   onSelect: (name: string) => void;
   /** ローカルに保存した上書きコメントを優先して返す */
   comment: (table: string, column: string, original?: string) => string | undefined;
-  onComment: (table: string, column: string, comment: string) => Promise<void>;
+  /** 指定しないとコメントは読み取り専用 */
+  onComment?: (table: string, column: string, comment: string) => Promise<void>;
 }) {
   const related = relations.filter((r) => r.table === table.name || r.refTable === table.name);
   const link = (name: string) => <button className="link" onClick={() => onSelect(name)}>{name}</button>;
@@ -22,7 +23,7 @@ export function TableDetail({ table, relations, onSelect, comment, onComment }: 
         <EditableComment
           value={comment(table.name, '', table.comment)}
           original={table.comment}
-          onSave={(v) => onComment(table.name, '', v)}
+          onSave={onComment && ((v) => onComment(table.name, '', v))}
         />
       </p>
 
@@ -44,7 +45,7 @@ export function TableDetail({ table, relations, onSelect, comment, onComment }: 
                 <EditableComment
                   value={comment(table.name, c.name, c.comment)}
                   original={c.comment}
-                  onSave={(v) => onComment(table.name, c.name, v)}
+                  onSave={onComment && ((v) => onComment(table.name, c.name, v))}
                 />
               </td>
             </tr>

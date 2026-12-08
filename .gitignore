@@ -33,3 +33,6 @@ tmp/
 
 # local comment store
 data/
+
+# built static viewer (bundled into exported ZIP)
+public/viewer/

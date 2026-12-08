@@ -25,11 +25,21 @@ npm run build && npm start   # http://127.0.0.1:8787
 - DDL: `mysqldump --no-data DB名 > schema.sql` の出力、または CREATE TABLE 文
 - DB接続: ローカルのAPIサーバーが `SHOW CREATE TABLE` で取得 (認証情報は保存しません)
 
-## エクスポート
+## エクスポート (静的サイト)
 
-ヘッダーの「HTMLでダウンロード」から、表示中のスキーマ (編集したコメントを反映) を静的HTMLとして保存できます。
+ヘッダーの「静的サイトをZIPでダウンロード」で、表示中のスキーマ (編集したコメントを反映) を GitHub Pages / GitLab Pages に置ける静的ファイル一式のZIPとして保存できます。
 
-- アプリと同じ見た目の単一ファイル。スキーマ (JSON) と編集したコメント (CSV: `table,column,comment`) を gzip+base64 で埋め込み、開いたときにJSでページを組み立てます (`DecompressionStream` 対応ブラウザが必要)。サイドバーの検索、テーブル詳細、ER図 (キー列のみ / 周辺のみ)、設計チェック、推測リレーションの切り替えが、サーバーなしで動きます。差分比較は含みません。
+```
+index.html            エントリ
+viewer.js / .css      ビューア本体 (アプリと同じ画面・ER図。差分比較とコメント編集を除く)
+data/schema.json.gz   スキーマ (gzip したJSON)
+data/comments.csv.gz  編集したコメント (gzip したCSV: table,column,comment)
+.nojekyll
+```
+
+展開してそのまま公開してください。ビューアーは読み込み時にデータを取得して画面を組み立てるため、
+`file://` では開けません。ローカルで確認するなら展開先で `npx serve` などを使います。
+ビューア本体は `npm run build:viewer` で `public/viewer/` に生成されます (`npm run dev` / `npm run build` が自動で行います)。
 
 ## コメントの編集
 

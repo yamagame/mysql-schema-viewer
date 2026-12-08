@@ -4,6 +4,9 @@ import { diffSchemas } from '../src/lib/diff';
 import { lint } from '../src/lib/lint';
 import { parseSchema } from '../src/lib/parse';
 import { relations } from '../src/lib/relations';
+import { parseCsv, toCsv } from '../src/lib/csv';
+import { buildPackage } from '../src/lib/package';
+import { crc32 } from '../src/lib/zip';
 
 const load = (name: string) => parseSchema(readFileSync(`sample/${name}.sql`, 'utf8'));
 const before = load('before');
@@ -98,28 +101,54 @@ it('MySQL 5.7 と 8.0 の表記の違いは差分にしない', () => {
   expect(diffSchemas(v57, v80)).toEqual([]);
 });
 
-describe('export', () => {
-  const input = {
-    title: 't', tables: before.tables, relations: relations(before, true),
-    comment: (_t: string, _c: string, o?: string) => o,
-    issues: lint(before), warnings: [],
-  };
-  it('HTMLに出力できる', async () => {
-    const { toHtml } = await import('../src/lib/export');
-    const html = await toHtml({
-      ...input,
-      comment: (t, c, o) => (t === 'users' && c === 'email' ? 'メール, "引用"\n改行' : o),
+describe('エクスポートパッケージ', () => {
+  const inflate = (data: Uint8Array, format: 'gzip' | 'deflate-raw') =>
+    new Response(new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream(format))).text();
+
+  /** ZIPのセントラルディレクトリを読んで全ファイルを取り出す */
+  async function unzip(blob: Blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const v = new DataView(bytes.buffer);
+    const eocd = bytes.length - 22;
+    expect(v.getUint32(eocd, true)).toBe(0x06054b50);
+    const files = new Map<string, Uint8Array>();
+    let p = v.getUint32(eocd + 16, true);
+    for (let n = v.getUint16(eocd + 10, true); n > 0; n--) {
+      const method = v.getUint16(p + 10, true);
+      const crc = v.getUint32(p + 16, true);
+      const size = v.getUint32(p + 20, true);
+      const nameLen = v.getUint16(p + 28, true);
+      const local = v.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nameLen));
+      const start = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
+      let data = bytes.subarray(start, start + size);
+      if (method === 8) data = new Uint8Array(await new Response(new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      expect(crc32(data), name).toBe(crc);
+      files.set(name, data);
+      p += 46 + nameLen;
+    }
+    return files;
+  }
+
+  it('CSVの引用符・改行を往復できる', () => {
+    const rows = [['table', 'column', 'comment'], ['users', 'email', 'メール, "引用"\n改行']];
+    expect(parseCsv(toCsv(rows))).toEqual(rows);
+  });
+
+  it('スキーマとコメントを圧縮したデータ付きのZIPを作る', async () => {
+    const viewerJs = new TextEncoder().encode('console.log("viewer");'.repeat(50));
+    const blob = await buildPackage({
+      title: 'サンプル <db>', schema: before, selected: 'orders', viewerJs, viewerCss: new TextEncoder().encode('body{}'),
+      overrides: { 'users\0email': 'メール, "引用"\n改行', 'users\0': 'ユーザー(編集)' },
     });
-    expect(html).not.toContain('ログインID');
-    const unpack = async (id: string) => {
-      const b64 = html.match(new RegExp(`id="${id}"[^>]*>([^<]+)<`))![1];
-      const stream = new Blob([Buffer.from(b64, 'base64')]).stream().pipeThrough(new DecompressionStream('gzip'));
-      return new Response(stream).text();
-    };
-    const data = JSON.parse(await unpack('d-schema'));
-    expect(data.tables).toHaveLength(6);
-    expect(data.tables[0].columns[1].comment).toBe('ログインID');
-    expect(await unpack('d-comments')).toBe('table,column,comment\nusers,email,"メール, ""引用""\n改行"');
-    expect(html).toContain('<!DOCTYPE html>');
+    const files = await unzip(blob);
+    expect([...files.keys()]).toEqual(['index.html', 'viewer.js', 'viewer.css', 'data/schema.json.gz', 'data/comments.csv.gz', '.nojekyll']);
+    expect(new TextDecoder().decode(files.get('index.html'))).toContain('<title>サンプル &lt;db&gt;</title>');
+    expect(await inflate(files.get('viewer.js')!, 'deflate-raw').catch(() => new TextDecoder().decode(files.get('viewer.js')))).toBe('console.log("viewer");'.repeat(50));
+    const schema = JSON.parse(await inflate(files.get('data/schema.json.gz')!, 'gzip'));
+    expect(schema).toMatchObject({ title: 'サンプル <db>', selected: 'orders' });
+    expect(schema.tables).toHaveLength(6);
+    const csv = parseCsv(await inflate(files.get('data/comments.csv.gz')!, 'gzip'));
+    expect(csv).toEqual([['table', 'column', 'comment'], ['users', 'email', 'メール, "引用"\n改行'], ['users', '', 'ユーザー(編集)']]);
   });
 });

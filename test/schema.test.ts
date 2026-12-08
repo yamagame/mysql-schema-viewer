@@ -8,6 +8,8 @@ import { relations } from '../src/lib/relations';
 import { parseCsv, toCsv } from '../src/lib/csv';
 import { buildPackage } from '../src/lib/package';
 import { schemaFromCsv, schemaToCsv, SCHEMA_FILES } from '../src/lib/schema-csv';
+import { planImport } from '../src/lib/import-comments';
+import { openCommentStore } from '../server/comments';
 import { crc32 } from '../src/lib/zip';
 
 const load = (name: string) => parseSchema(readFileSync(`sample/${name}.sql`, 'utf8'));
@@ -172,6 +174,51 @@ describe('エクスポートパッケージ', () => {
     expect(parseCsv(decode(files.get('data/comments.csv')))).toEqual([
       ['table', 'column', 'comment'], ['users', 'email', 'メール, "引用"\n改行'], ['users', '', 'ユーザー(編集)'],
     ]);
+  });
+});
+
+describe('コメントCSVの取り込み', () => {
+  const csv = (...lines: string[]) => ['table,column,comment', ...lines].join('\n');
+
+  it('現在のスキーマと保存済みコメントに照らして取り込む内容を整理する', () => {
+    const plan = planImport(
+      csv(
+        'users,,ユーザー', // 元のコメントと同じ -> 変更なし
+        'users,email,"メール, ""引用""\n改行"', // 新規
+        'users,name,上書き', // 保存済みを上書き
+        'users,name,後の行が勝つ',
+        'users,nope,存在しないカラム',
+        'ghost,,存在しないテーブル',
+        'orders,status,',  // 空 -> 対象外
+        '',
+      ),
+      before,
+      { 'users\0name': '保存済み' },
+    );
+    expect(plan.rows).toEqual([
+      { table: 'users', column: 'email', comment: 'メール, "引用"\n改行' },
+      { table: 'users', column: 'name', comment: '後の行が勝つ' },
+    ]);
+    expect(plan).toMatchObject({ overwrite: 1, unchanged: 1, ignored: 1 });
+    expect(plan.unknown.map((r) => `${r.table}.${r.column}`)).toEqual(['users.nope', 'ghost.']);
+  });
+
+  it('BOM付き・CRLFのCSVを読め、形式が違えば拒否する', () => {
+    expect(planImport('\uFEFFtable,column,comment\r\nusers,email,x\r\n', before, {}).rows).toHaveLength(1);
+    expect(() => planImport('a,b,c\n1,2,3', before, {})).toThrow('table,column,comment');
+    expect(() => planImport('', before, {})).toThrow();
+  });
+
+  it('SQLiteへまとめて保存し、失敗時は1件も反映しない', () => {
+    const store = openCommentStore(':memory:');
+    store.set('s', 'users', 'name', '旧');
+    store.setMany('s', [
+      { table: 'users', column: 'name', comment: '新' },
+      { table: 'users', column: '', comment: 'テーブル' },
+    ]);
+    expect(store.list('s').map((r) => `${r.table}.${r.column}=${r.comment}`).sort()).toEqual(['users.=テーブル', 'users.name=新']);
+    expect(() => store.setMany('s', [{ table: 'a', column: '', comment: 'x' }, { table: null as never, column: '', comment: 'y' }])).toThrow();
+    expect(store.list('s')).toHaveLength(2);
   });
 });
 

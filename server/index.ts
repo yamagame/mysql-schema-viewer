@@ -63,6 +63,20 @@ app.put('/api/comments', async (c) => {
   return c.json({ ok: true });
 });
 
+// comments.csv の取り込み。CSVの解析と検証は画面側で行い、ここでは検証済みの行を保存するだけ
+app.post('/api/comments/import', async (c) => {
+  const b = await c.req.json().catch(() => null);
+  const valid = (r: unknown) => {
+    const x = r as Record<string, unknown> | null;
+    return !!x && typeof x.table === 'string' && x.table !== '' && typeof x.column === 'string' && typeof x.comment === 'string';
+  };
+  if (!b || typeof b.source !== 'string' || !Array.isArray(b.comments) || !b.comments.every(valid)) {
+    return c.json({ error: 'invalid request' }, 400);
+  }
+  comments.setMany(b.source, b.comments);
+  return c.json({ ok: true, count: b.comments.length });
+});
+
 app.use('/*', serveStatic({ root: './dist' }));
 
 const port = Number(process.env.PORT) || 8787;

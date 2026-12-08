@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SchemaView } from './components/SchemaView';
 import { SourceLoader, type Source } from './components/SourceLoader';
+import { planImport, type ImportPlan } from './lib/import-comments';
 import { buildPackage } from './lib/package';
 
 async function fetchViewer(file: string) {
@@ -10,8 +11,20 @@ async function fetchViewer(file: string) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
+function summarize(plan: ImportPlan): string {
+  const lines = [`取り込み: ${plan.rows.length}件 (うち保存済みのコメントを上書き: ${plan.overwrite}件)`];
+  if (plan.unchanged) lines.push(`変更なし: ${plan.unchanged}件`);
+  if (plan.ignored) lines.push(`空のコメント (対象外): ${plan.ignored}件`);
+  if (plan.unknown.length) {
+    const names = plan.unknown.slice(0, 5).map((r) => (r.column ? `${r.table}.${r.column}` : r.table));
+    lines.push(`スキーマにないテーブル・カラム (対象外): ${plan.unknown.length}件 (${names.join(', ')}${plan.unknown.length > 5 ? ' ...' : ''})`);
+  }
+  return lines.join('\n');
+}
+
 export function App() {
   const [source, setSource] = useState<Source | null>(null);
+  const importInput = useRef<HTMLInputElement>(null);
 
   // ローカルSQLiteに保存した編集済みコメント (キー: テーブル\0カラム)
   const [overrides, setOverrides] = useState<Record<string, string>>({});
@@ -47,6 +60,26 @@ export function App() {
     });
   }, [sourceLabel]);
 
+  // comments.csv を、開いているスキーマのコメントとしてローカルのSQLiteに取り込む
+  const importComments = async (file: File) => {
+    if (!source) return;
+    try {
+      const plan = planImport(await file.text(), source.schema, overrides);
+      if (plan.rows.length === 0) return alert(`取り込む内容がありません。\n\n${summarize(plan)}`);
+      if (!confirm(`${file.name} を「${source.label}」のコメントとして取り込みます。\n\n${summarize(plan)}`)) return;
+      const res = await fetch('/api/comments/import', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ source: source.label, comments: plan.rows }),
+      });
+      if (!res.ok) throw new Error('保存に失敗しました');
+      setOverrides((prev) => ({ ...prev, ...Object.fromEntries(plan.rows.map((r) => [`${r.table}\0${r.column}`, r.comment])) }));
+      alert(`${plan.rows.length}件のコメントを取り込みました`);
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
   if (!source) {
     return (
       <main className="welcome">
@@ -80,6 +113,18 @@ export function App() {
       diff
       headerActions={({ selected }) => (
         <>
+          <button onClick={() => importInput.current?.click()}>コメントCSVを取り込む</button>
+          <input
+            ref={importInput}
+            type="file"
+            accept=".csv,text/csv"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (file) importComments(file);
+            }}
+          />
           <button onClick={() => download(selected)}>静的サイトをZIPでダウンロード</button>
           <button onClick={() => setSource(null)}>別のスキーマを開く</button>
         </>

@@ -33,5 +33,19 @@ export function openCommentStore(path = process.env.COMMENTS_DB || 'data/comment
       if (comment === '') remove.run(source, table, column);
       else upsert.run(source, table, column, comment);
     },
+    /** まとめて保存する。途中で失敗したら1件も反映しない */
+    setMany(source: string, rows: CommentRow[]) {
+      db.exec('BEGIN');
+      try {
+        for (const r of rows) {
+          if (r.comment === '') remove.run(source, r.table, r.column);
+          else upsert.run(source, r.table, r.column, r.comment);
+        }
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    },
   };
 }

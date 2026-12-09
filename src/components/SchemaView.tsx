@@ -48,9 +48,25 @@ export function SchemaView({ source, comment, onComment, headerActions, diff = f
   const tables = sorted;
   const table = tables.find((t) => t.name === selected);
   const q = query.toLowerCase();
+  const hit = (text?: string) => !!text && text.toLowerCase().includes(q);
+  // テーブル名・カラム名に加え、テーブル/カラムのコメント(編集済みを含む)も検索対象にする
   const matched = tables.filter(
-    (t) => t.name.toLowerCase().includes(q) || t.columns.some((c) => c.name.toLowerCase().includes(q)),
+    (t) =>
+      hit(t.name) || hit(comment(t.name, '', t.comment)) ||
+      t.columns.some((c) => hit(c.name) || hit(comment(t.name, c.name, c.comment))),
   );
+  const [asideWidth, setAsideWidth] = useState(() => Number(localStorage.getItem('asideWidth')) || 240);
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const move = (ev: PointerEvent) => setAsideWidth(Math.min(800, Math.max(120, ev.clientX)));
+    const up = (ev: PointerEvent) => {
+      localStorage.setItem('asideWidth', String(Math.min(800, Math.max(120, ev.clientX))));
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
   // 選択したテーブルをURLに反映し、そのまま共有できるようにする
   const select = (name: string) => {
     setSelected(name);
@@ -65,7 +81,7 @@ export function SchemaView({ source, comment, onComment, headerActions, diff = f
   };
 
   return (
-    <div className="app">
+    <div className="app" style={{ gridTemplateColumns: `${asideWidth}px 1fr` }}>
       <header>
         <strong>MySQL Schema Viewer</strong>
         <span className="muted">{source.label} ({tables.length}テーブル)</span>
@@ -80,7 +96,7 @@ export function SchemaView({ source, comment, onComment, headerActions, diff = f
         {headerActions?.({ tables, relations: rels, issues, selected })}
       </header>
       <aside>
-        <input type="search" placeholder="テーブル・カラムを検索" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="search" placeholder="テーブル・カラム・コメントを検索" value={query} onChange={(e) => setQuery(e.target.value)} />
         <ul>
           {matched.map((t) => (
             <li key={t.name}>
@@ -94,6 +110,7 @@ export function SchemaView({ source, comment, onComment, headerActions, diff = f
             </li>
           ))}
         </ul>
+        <div className="resizer" onPointerDown={startResize} role="separator" aria-orientation="vertical" />
       </aside>
       <main>
         {source.schema.warnings.length > 0 && (
